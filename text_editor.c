@@ -15,7 +15,7 @@ typedef u_int32_t u32;
 typedef struct {
   u8 screen_width;
   u8 screen_height;
-  u8 win_offset;
+  u8 win_offset; // hidden lines count
 } Editor_config;
 Editor_config editor_conf;
 
@@ -68,7 +68,8 @@ void get_window_size() {
   if (ioctl(STDOUT_FILENO, TIOCGWINSZ, &win_size) == 0) {
     editor_conf.screen_width = win_size.ws_row;
     editor_conf.screen_height = win_size.ws_col;
-    // set window scrolled = 0 times
+
+    // set lines hidden = 0
     editor_conf.win_offset = 0;
   } else {
     perror("ioctl error\n");
@@ -357,8 +358,9 @@ void implement_arrow_keys(Editor_State *editor, u8 arrow_key) {
     // if cursor not in last line
     if (buff_index != *row) {
       // move cursor one line down
-      *row += 1;
-      if (*row + 1 > editor_conf.screen_width && *row <= buff_index) {
+      ++*row;
+      if (*row - editor_conf.win_offset == editor_conf.screen_width) {
+        printf(" :%d%d \n", *row + 1, editor_conf.screen_width);
         cursor_down_scroll(editor);
       }
 
@@ -377,7 +379,7 @@ void implement_arrow_keys(Editor_State *editor, u8 arrow_key) {
   } else if (arrow_key == 'A') { // up arrow
     if (*row != 0) {
 
-      if (editor_conf.win_offset != 0) {
+      if (editor_conf.win_offset == *row) {
         cursor_up_scroll(editor);
       }
       --*row;
@@ -438,12 +440,21 @@ void implement_enter_key(Editor_State *editor) {
       editor->buff[*row].length = *col + 1;
       refresh_line(*row, editor->buff[*row].text, *col + 1);
     }
-    render_lines(*row + 1, no_of_lines + *row, editor);
+    // handle printing, when no of lines is greater then screen_width
+    if (*buff_index + 1 > editor_conf.screen_width) {
+      render_lines(*row + 1,
+                   editor_conf.win_offset + editor_conf.screen_width - 1,
+                   editor);
+    } else {
+      render_lines(*row + 1, no_of_lines + *row, editor);
+    }
   }
   (*row)++;
   *col = 0;
   editor->num_lines++;
-  if (editor->pos.row + 1 > editor_conf.screen_width) {
+  // if row at last line of the window screen
+  if (*row + 1 > editor_conf.screen_width &&
+      *row - editor_conf.win_offset == editor_conf.screen_width) {
     cursor_down_scroll(editor);
   }
   move_cursor(*row - editor_conf.win_offset, *col);
@@ -497,13 +508,9 @@ void implement_escape_sequence(Editor_State *editor) {
 }
 
 void cursor_up_scroll(Editor_State *editor) {
-
-  if (editor->pos.row == editor_conf.win_offset) {
-    editor_conf.win_offset--;
-    render_lines(editor_conf.win_offset,
-                 (editor_conf.screen_width - 1) + editor_conf.win_offset,
-                 editor);
-  }
+  editor_conf.win_offset--;
+  render_lines(editor_conf.win_offset,
+               (editor_conf.screen_width - 1) + editor_conf.win_offset, editor);
 }
 
 void cursor_down_scroll(Editor_State *editor) {
